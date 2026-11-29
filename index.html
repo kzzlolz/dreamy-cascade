@@ -2255,9 +2255,9 @@ let audioCtx = null;
       }catch(error){console.warn('Community activity is temporarily unavailable.',error);}
     }
 
-    // Safe Markdown renderer: create elements/text nodes, never inject announcement HTML.
+    // Safe Markdown renderer: build DOM nodes/text nodes, never inject announcement HTML.
     function appendAnnouncementInlineMarkdown(parent, source) {
-      const pattern = /(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|\x60[^\x60\\n]+\x60|\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^\\s)]+\\))/g;
+      const pattern = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\x60[^\x60\n]+\x60|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
       const text = String(source || '');
       let cursor = 0, match;
       while ((match = pattern.exec(text)) !== null) {
@@ -2268,10 +2268,10 @@ let audioCtx = null;
           node = document.createElement('strong'); node.textContent = token.slice(2, -2);
         } else if (token.startsWith('*') || token.startsWith('_')) {
           node = document.createElement('em'); node.textContent = token.slice(1, -1);
-        } else if (token.startsWith('`')) {
+        } else if (token.startsWith('\x60')) {
           node = document.createElement('code'); node.textContent = token.slice(1, -1);
         } else {
-          const link = token.match(/^\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)$/);
+          const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
           if (link) {
             try {
               const url = new URL(link[2]);
@@ -2289,7 +2289,11 @@ let audioCtx = null;
     }
 
     function renderAnnouncementMarkdown(container, markdown) {
-      const lines = String(markdown || '').replace(/\\r\\n?/g, '\\n').split('\\n');
+      // Also recognize emoji-led bullets pasted inline from rich-text editors.
+      const normalized = String(markdown || '')
+        .replace(/\r\n?/g, '\n')
+        .replace(/\s+-\s+(?=[\p{Extended_Pictographic}])/gu, '\n- ');
+      const lines = normalized.split('\n');
       let paragraph = [], list = null;
       const flushParagraph = () => {
         if (!paragraph.length) return;
@@ -2301,8 +2305,8 @@ let audioCtx = null;
       lines.forEach(line => {
         const value = line.trim();
         if (!value) { flushParagraph(); flushList(); return; }
-        const bullet = value.match(/^[-*+]\\s+(.+)$/);
-        const numbered = value.match(/^\\d+[.)]\\s+(.+)$/);
+        const bullet = value.match(/^[-*+]\s+(.+)$/);
+        const numbered = value.match(/^\d+[.)]\s+(.+)$/);
         if (bullet || numbered) {
           flushParagraph();
           const type = bullet ? 'ul' : 'ol';
