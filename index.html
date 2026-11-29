@@ -1556,6 +1556,17 @@ a { color: inherit; }
     position: relative;
     z-index: 2;
   }
+
+    /* Markdown formatting inside public community announcements. */
+    .public-announcement-body { color: inherit; font-size: inherit; line-height: 1.65; overflow-wrap: anywhere; }
+    .public-announcement-body p { margin: 0 0 9px; white-space: normal; }
+    .public-announcement-body p:last-child { margin-bottom: 0; }
+    .public-announcement-body ul, .public-announcement-body ol { margin: 5px 0 10px; padding-left: 1.35rem; }
+    .public-announcement-body li { margin: 3px 0; padding-left: 2px; }
+    .public-announcement-body strong { font-weight: 750; color: inherit; }
+    .public-announcement-body em { font-style: italic; }
+    .public-announcement-body code { padding: 1px 5px; border-radius: 5px; background: rgba(150,150,180,.16); font-family: ui-monospace,monospace; font-size: .92em; }
+    .public-announcement-body a { color: #b9caff; text-decoration: underline; text-underline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -2244,6 +2255,69 @@ let audioCtx = null;
       }catch(error){console.warn('Community activity is temporarily unavailable.',error);}
     }
 
+    // Safe Markdown renderer: create elements/text nodes, never inject announcement HTML.
+    function appendAnnouncementInlineMarkdown(parent, source) {
+      const pattern = /(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|\x60[^\x60\\n]+\x60|\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^\\s)]+\\))/g;
+      const text = String(source || '');
+      let cursor = 0, match;
+      while ((match = pattern.exec(text)) !== null) {
+        if (match.index > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+        const token = match[0];
+        let node;
+        if (token.startsWith('**') || token.startsWith('__')) {
+          node = document.createElement('strong'); node.textContent = token.slice(2, -2);
+        } else if (token.startsWith('*') || token.startsWith('_')) {
+          node = document.createElement('em'); node.textContent = token.slice(1, -1);
+        } else if (token.startsWith('`')) {
+          node = document.createElement('code'); node.textContent = token.slice(1, -1);
+        } else {
+          const link = token.match(/^\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)$/);
+          if (link) {
+            try {
+              const url = new URL(link[2]);
+              if (url.protocol === 'http:' || url.protocol === 'https:') {
+                node = document.createElement('a'); node.textContent = link[1];
+                node.href = url.href; node.target = '_blank'; node.rel = 'noopener noreferrer';
+              }
+            } catch (_) {}
+          }
+          if (!node) node = document.createTextNode(token);
+        }
+        parent.appendChild(node); cursor = pattern.lastIndex;
+      }
+      if (cursor < text.length) parent.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+
+    function renderAnnouncementMarkdown(container, markdown) {
+      const lines = String(markdown || '').replace(/\\r\\n?/g, '\\n').split('\\n');
+      let paragraph = [], list = null;
+      const flushParagraph = () => {
+        if (!paragraph.length) return;
+        const p = document.createElement('p');
+        appendAnnouncementInlineMarkdown(p, paragraph.join(' ').trim());
+        container.appendChild(p); paragraph = [];
+      };
+      const flushList = () => { if (list) { container.appendChild(list); list = null; } };
+      lines.forEach(line => {
+        const value = line.trim();
+        if (!value) { flushParagraph(); flushList(); return; }
+        const bullet = value.match(/^[-*+]\\s+(.+)$/);
+        const numbered = value.match(/^\\d+[.)]\\s+(.+)$/);
+        if (bullet || numbered) {
+          flushParagraph();
+          const type = bullet ? 'ul' : 'ol';
+          if (!list || list.tagName.toLowerCase() !== type) {
+            flushList(); list = document.createElement(type);
+          }
+          const li = document.createElement('li');
+          appendAnnouncementInlineMarkdown(li, (bullet || numbered)[1]);
+          list.appendChild(li); return;
+        }
+        flushList(); paragraph.push(value);
+      });
+      flushParagraph(); flushList();
+    }
+
     async function fetchPublicAnnouncements() {
       const root = document.getElementById('public-announcements');
       if (!root) return;
@@ -2267,8 +2341,9 @@ let audioCtx = null;
           const subtitle = document.createElement('span');
           subtitle.className = 'public-announcement-subtitle';
           subtitle.textContent = String(item.subtitle || '').trim();
-          const body = document.createElement('p');
-          body.textContent = item.body || '';
+          const body = document.createElement('div');
+          body.className = 'public-announcement-body';
+          renderAnnouncementMarkdown(body, item.body || '');
           const date = document.createElement('time');
           date.className = 'public-announcement-date';
           if (item.created_at) {
