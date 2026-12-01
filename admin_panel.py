@@ -66,7 +66,7 @@ input:focus,textarea:focus,select:focus{border-color:#bd91b4;box-shadow:0 0 0 3p
 .announcement-item{padding:13px 14px;border:1px solid #eee0ed;border-radius:14px;background:#fff}
 .announcement-item strong{display:block;color:#795f7b;margin-bottom:5px}
 .announcement-item p{margin:0;color:#8d7b8f;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6}
-.announcement-item .small{margin-top:7px}.announcement-item .announcement-subtitle{display:inline-flex;width:fit-content;max-width:100%;margin:2px 0 8px;padding:3px 8px;border:1px solid #eadfea;border-radius:8px;background:#f8f3f8;color:#8e7191;font-size:11px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.announcement-item .small{margin-top:7px}.announcement-ansi-preview{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:13px}.announcement-ansi-preview span{white-space:pre-wrap}.announcement-item .announcement-subtitle{display:inline-flex;width:fit-content;max-width:100%;margin:2px 0 8px;padding:3px 8px;border:1px solid #eadfea;border-radius:8px;background:#f8f3f8;color:#8e7191;font-size:11px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
 @media(max-width:760px){.announcement-layout{grid-template-columns:1fr}.panel{padding:18px}}
 
 
@@ -137,7 +137,11 @@ input:focus,textarea:focus,select:focus{border-color:#bd91b4;box-shadow:0 0 0 3p
 <label for="announcement-subtitle">Second title (optional)</label>
 <input id="announcement-subtitle" maxlength="80" placeholder="A small label or subtitle…">
 <label for="announcement-body">Message</label>
-<textarea id="announcement-body" maxlength="2000" required placeholder="Share the news, event details, or reminder…"></textarea>
+<textarea id="announcement-body" maxlength="10000" required placeholder="Share the news, event details, or reminder…"></textarea>
+<div class="small" id="announcement-ansi-help" style="margin-top:7px">ANSI colour codes are supported. Paste your formatted text directly; the codes will be preserved when saved.</div>
+<div class="actions"><button type="button" class="secondary" id="load-christmas-draft">Load Christmas Draft</button><button type="button" class="secondary" id="preview-announcement">Preview formatting</button></div>
+<div class="small" id="announcement-character-count" aria-live="polite">0 / 10,000 characters</div>
+<div id="announcement-preview" class="preview hidden" style="margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
 <div class="actions"><button type="submit">Publish announcement</button></div>
 <div id="announcement-status" class="status" role="status"></div>
 </form>
@@ -269,6 +273,112 @@ async function loadAnnouncements(){
   });
  }catch(error){root.textContent=error.message;}
 }
+function appendAnsiPreview(root,text){
+ const palette={30:"#222222",31:"#c65b66",32:"#45a36f",33:"#c69a35",34:"#477fd1",35:"#bd69c8",36:"#35aebc",37:"#ffffff",90:"#777777",91:"#ff777f",92:"#72d69a",93:"#f0cf69",94:"#79a9ff",95:"#df8be8",96:"#75dce5",97:"#ffffff"};
+ let color="",bold=false,buffer="";
+ const flush=()=>{if(!buffer)return;const span=document.createElement("span");span.textContent=buffer;if(color)span.style.color=color;if(bold)span.style.fontWeight="700";root.appendChild(span);buffer="";};
+ const re=/\x1b\[([0-9;]*)m/g;let last=0,match;
+ while((match=re.exec(text))!==null){
+  buffer+=text.slice(last,match.index);flush();
+  const codes=(match[1]||"0").split(";").map(Number);
+  for(const code of codes){
+   if(code===0){color="";bold=false;}
+   else if(code===1)bold=true;
+   else if(code===22)bold=false;
+   else if(code===39)color="";
+   else if(palette[code])color=palette[code];
+  }
+  last=re.lastIndex;
+ }
+ buffer+=text.slice(last);flush();
+}
+const christmasDraftTitle="🎄 Starlight Christmas 2026";
+const christmasDraftBody=[
+"\x1b[1;36m✦ STARLIGHT CHRISTMAS 2026 IS HERE! ✦\x1b[0m",
+"",
+"\x1b[0;37mDreamy Cascade's Christmas event has officially arrived! Enjoy a magical seasonal experience filled with exclusive collectibles, festive activities, special rewards and plenty of surprises.\x1b[0m",
+"",
+"\x1b[1;33m✦ SEASONAL CURRENCY — STARDUST ✦\x1b[0m",
+"\x1b[0;37mIntroducing Stardust, our limited-time seasonal currency! It is separate from your regular ItPoints and XP.\x1b[0m",
+"",
+"\x1b[1;33m✦ DAILY REWARDS ✦\x1b[0m",
+"\x1b[0;37m• 15 Stardust guaranteed.",
+"• 18% chance of +5 Stardust.",
+"• 6% chance of +10 Stardust.",
+"• 1% chance of +15 Stardust.",
+"• 5% chance of a Wrapped-up Gift.\x1b[0m",
+"",
+"\x1b[1;33m✦ CHRISTMAS SHOP ✦\x1b[0m",
+"\x1b[0;37m• Snow Globe — 140 ItPoints",
+"• Star Globe — 30 Stardust",
+"• Snowballs — 4 Stardust",
+"• Cookies & Milk — 10 Stardust",
+"• Christmas Gift — 20 Stardust",
+"• Wrapped-up Gift — 110 Stardust",
+"• Snowmans — 1,500 ItPoints or a gift\x1b[0m",
+"",
+"\x1b[1;33m✦ SEASONAL ACTIVITIES ✦\x1b[0m",
+"\x1b[0;37m• Participate in Snowball Fight and earn 2 Stardust.",
+"• Collect seasonal items and enjoy Christmas Wishes.",
+"• Discover exclusive seasonal rewards throughout the event.\x1b[0m",
+"",
+"\x1b[1;34m✦ CHRISTMAS ACTIVITIES & COMMUNITY ✦\x1b[0m",
+"\x1b[0;37m• The Christmas Wishes channel is now available.",
+"• Members can submit a Christmas wish every 30 minutes.",
+"• Snowball Fight is available as a seasonal activity.",
+"• The Christmas seasonal experience is officially live.\x1b[0m",
+"",
+"\x1b[1;35m✦ SNOWMANS COLLECTION ✦\x1b[0m",
+"\x1b[0;37mThe Snowmans collection introduces three Frozen progression tiers:",
+"• Frozen I — 1 Christmas Gift",
+"• Frozen II — 10 Christmas Gifts",
+"• Frozen III — 25 Christmas Gifts\x1b[0m",
+"",
+"\x1b[1;35m✦ FROZEN MULTIPLIERS ✦\x1b[0m",
+"\x1b[0;37mFrozen I: ItPoints 1.4× · XP 1.2× · Stardust 1.1×",
+"Frozen II: ItPoints 2.0× · XP 1.5× · Stardust 1.3×",
+"Frozen III: ItPoints 2.8× · XP 1.8× · Stardust 1.5×",
+"",
+"Only the highest Frozen tier multiplier applies.",
+"Duplicate Snowmans drops grant an additional 10 Stardust.\x1b[0m",
+"",
+"\x1b[1;32m✦ IMPORTANT EVENT NOTES ✦\x1b[0m",
+"\x1b[0;37m• Stardust is independent of ItPoints and XP.",
+"• Seasonal daily rewards have a separate 24-hour cooldown.",
+"• Wrapped-up Gifts have a 5% daily reward drop chance.",
+"• Cookies & Milk do not receive multipliers.",
+"• Only the highest Frozen tier multiplier applies.",
+"• Duplicate Snowmans drops grant 10 Stardust.\x1b[0m",
+"",
+"\x1b[1;33m✦ EVENT DURATION ✦\x1b[0m",
+"\x1b[0;37mOfficial Launch: December 1, 2026",
+"Event Closure: December 31, 2026, at midnight.",
+"",
+"Make the most of the festivities before the season comes to an end!\x1b[0m",
+"",
+"\x1b[1;36mThank you for being part of Dreamy Cascade. Merry Christmas! 🎄\x1b[0m"
+].join("\n");
+function updateAnnouncementCount(){
+ const body=$("announcement-body").value;
+ $("announcement-character-count").textContent=body.length.toLocaleString()+" / 10,000 characters";
+}
+$("announcement-body").addEventListener("input",updateAnnouncementCount);
+$("load-christmas-draft").addEventListener("click",()=>{
+ $("announcement-title").value=christmasDraftTitle;
+ $("announcement-subtitle").value="";
+ $("announcement-body").value=christmasDraftBody;
+ updateAnnouncementCount();
+ $("announcement-preview").classList.add("hidden");
+ $("announcement-status").textContent="Christmas draft loaded. Review it before publishing.";
+});
+$("preview-announcement").addEventListener("click",()=>{
+ const preview=$("announcement-preview");preview.replaceChildren();
+ const heading=document.createElement("strong");heading.textContent=$("announcement-title").value.trim()||"Announcement preview";
+ const body=document.createElement("div");body.className="announcement-ansi-preview";
+ appendAnsiPreview(body,$("announcement-body").value);
+ preview.append(heading,document.createElement("hr"),body);
+ preview.classList.remove("hidden");
+});
 $("announcement-form").addEventListener("submit",async event=>{
  event.preventDefault();const title=$("announcement-title").value.trim(),subtitle=$("announcement-subtitle").value.trim(),body=$("announcement-body").value.trim();
  try{await api("/api/admin/announcements",{method:"POST",body:JSON.stringify({title,subtitle,body})});$("announcement-form").reset();$("announcement-status").textContent="Published! It will appear on the homepage shortly.";await loadAnnouncements();}
@@ -658,8 +768,8 @@ def register_admin_routes(app):
             return jsonify({"error": "Second title must be 80 characters or fewer."}), 400
         if not title or len(title) > 100:
             return jsonify({"error": "Title must be between 1 and 100 characters."}), 400
-        if not body or len(body) > 2000:
-            return jsonify({"error": "Message must be between 1 and 2000 characters."}), 400
+        if not body or len(body) > 10000:
+            return jsonify({"error": "Message must be between 1 and 10000 characters."}), 400
         created_at = datetime.now(timezone.utc).isoformat()
         connection = database()
         try:
