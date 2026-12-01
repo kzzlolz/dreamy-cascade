@@ -265,7 +265,7 @@ async function loadAnnouncements(){
    const card=document.createElement("article");card.className="announcement-item";
    const title=document.createElement("strong");title.textContent=item.title;
    const subtitle=document.createElement("span");subtitle.className="announcement-subtitle";subtitle.textContent=item.subtitle||"";
-   const body=document.createElement("p");body.textContent=item.body;
+   const body=document.createElement("div");body.className="announcement-ansi-preview";appendAnsiPreview(body,item.body||"");
    const meta=document.createElement("div");meta.className="small";const date=new Date(item.created_at);meta.textContent=Number.isNaN(date.getTime())?"":date.toLocaleString();
    const remove=document.createElement("button");remove.type="button";remove.className="danger";remove.textContent="Delete";remove.style.marginTop="9px";
    remove.addEventListener("click",async()=>{if(!confirm("Delete this announcement from the website?"))return;try{await api("/api/admin/announcements/"+item.id,{method:"DELETE"});await loadAnnouncements();$("announcement-status").textContent="Announcement deleted.";}catch(error){$("announcement-status").textContent=error.message;}});
