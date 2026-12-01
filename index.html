@@ -2256,13 +2256,42 @@ let audioCtx = null;
     }
 
     // Safe Markdown renderer: build DOM nodes/text nodes, never inject announcement HTML.
-    function appendAnnouncementInlineMarkdown(parent, source) {
-      const pattern = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\x60[^\x60\n]+\x60|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+    function appendAnnouncementInlineMarkdown(parent, source, ansiState) {
+      const state = ansiState || { color: null, bold: false };
+      const pattern = /(\x1b\[[0-9;]*m|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\x60[^\x60\n]+\x60|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
       const text = String(source || '');
+      const appendStyled = node => {
+        if (!state.color && !state.bold) { parent.appendChild(node); return; }
+        const span = document.createElement('span');
+        if (state.color) span.style.color = state.color;
+        if (state.bold) span.style.fontWeight = '700';
+        span.appendChild(node);
+        parent.appendChild(span);
+      };
+      const applyAnsi = sequence => {
+        const values = sequence.slice(2, -1).split(';').map(value => value === '' ? 0 : Number(value));
+        for (let i = 0; i < values.length; i++) {
+          const code = values[i];
+          if (code === 0) { state.color = null; state.bold = false; }
+          else if (code === 1) state.bold = true;
+          else if (code === 22) state.bold = false;
+          else if (code === 39) state.color = null;
+          else if (code >= 30 && code <= 37) {
+            state.color = ['#000000','#c94b4b','#45a36f','#c69a35','#477fd1','#bd69c8','#35aebc','#ffffff'][code - 30];
+          } else if (code >= 90 && code <= 97) {
+            state.color = ['#777777','#ff7777','#70d99a','#ffe080','#80aaff','#e49af0','#76e5ed','#ffffff'][code - 90];
+          }
+        }
+      };
       let cursor = 0, match;
       while ((match = pattern.exec(text)) !== null) {
-        if (match.index > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+        if (match.index > cursor) appendStyled(document.createTextNode(text.slice(cursor, match.index)));
         const token = match[0];
+        if (token.startsWith('\x1b[')) {
+          applyAnsi(token);
+          cursor = pattern.lastIndex;
+          continue;
+        }
         let node;
         if (token.startsWith('**') || token.startsWith('__')) {
           node = document.createElement('strong'); node.textContent = token.slice(2, -2);
@@ -2283,9 +2312,9 @@ let audioCtx = null;
           }
           if (!node) node = document.createTextNode(token);
         }
-        parent.appendChild(node); cursor = pattern.lastIndex;
+        appendStyled(node); cursor = pattern.lastIndex;
       }
-      if (cursor < text.length) parent.appendChild(document.createTextNode(text.slice(cursor)));
+      if (cursor < text.length) appendStyled(document.createTextNode(text.slice(cursor)));
     }
 
     function renderAnnouncementMarkdown(container, markdown) {
@@ -2294,11 +2323,12 @@ let audioCtx = null;
         .replace(/\r\n?/g, '\n')
         .replace(/\s+-\s+(?=[\p{Extended_Pictographic}])/gu, '\n- ');
       const lines = normalized.split('\n');
+      const ansiState = { color: null, bold: false };
       let paragraph = [], list = null;
       const flushParagraph = () => {
         if (!paragraph.length) return;
         const p = document.createElement('p');
-        appendAnnouncementInlineMarkdown(p, paragraph.join(' ').trim());
+        appendAnnouncementInlineMarkdown(p, paragraph.join(' ').trim(), ansiState);
         container.appendChild(p); paragraph = [];
       };
       const flushList = () => { if (list) { container.appendChild(list); list = null; } };
@@ -2314,7 +2344,7 @@ let audioCtx = null;
             flushList(); list = document.createElement(type);
           }
           const li = document.createElement('li');
-          appendAnnouncementInlineMarkdown(li, (bullet || numbered)[1]);
+          appendAnnouncementInlineMarkdown(li, (bullet || numbered)[1], ansiState);
           list.appendChild(li); return;
         }
         flushList(); paragraph.push(value);
