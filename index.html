@@ -2319,7 +2319,18 @@ let audioCtx = null;
 
     function renderAnnouncementMarkdown(container, markdown) {
       // Also recognize emoji-led bullets pasted inline from rich-text editors.
-      const normalized = String(markdown || '')
+      let source = String(markdown || '').trim();
+      // Accept bridge payloads that arrive as a quoted string with escaped newlines.
+      if (source.length >= 2 && source.startsWith('"') && source.endsWith('"')) {
+        try {
+          const decoded = JSON.parse(source);
+          if (typeof decoded === 'string') source = decoded;
+        } catch (_) {
+          source = source.slice(1, -1);
+        }
+      }
+      source = source.replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t');
+      const normalized = source
         .replace(/\r\n?/g, '\n')
         .replace(/\s+-\s+(?=[\p{Extended_Pictographic}])/gu, '\n- ');
       const lines = normalized.split('\n');
