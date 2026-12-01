@@ -472,8 +472,8 @@ def bridge_announcement():
         BASE_DIR / "dreamy-cascade-profiles.sqlite3"
     )
     created_at = datetime.now(timezone.utc).isoformat()
-    category_label = "Announcement" if announcement_type == "announcement" else "Website Update"
-    display_subtitle = category_label if not subtitle else f"{category_label} · {subtitle}"
+    # Keep the optional subtitle exactly as supplied; the type is metadata, not display text.
+    display_subtitle = subtitle
 
     try:
         import sqlite3
