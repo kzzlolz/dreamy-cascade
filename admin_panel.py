@@ -142,7 +142,7 @@ input:focus,textarea:focus,select:focus{border-color:#bd91b4;box-shadow:0 0 0 3p
 <div class="actions"><button type="button" class="secondary" id="load-christmas-draft">Load Christmas Draft</button><button type="button" class="secondary" id="preview-announcement">Preview formatting</button></div>
 <div class="small" id="announcement-character-count" aria-live="polite">0 / 10,000 characters</div>
 <div id="announcement-preview" class="preview hidden" style="margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
-<div class="actions"><button type="submit">Publish announcement</button></div>
+<div class="actions"><button type="submit" id="announcement-submit">Publish announcement</button><button type="button" class="secondary hidden" id="cancel-announcement-edit">Cancel edit</button></div>
 <div id="announcement-status" class="status" role="status"></div>
 </form>
 <div><div class="small" style="margin-bottom:9px">RECENT ANNOUNCEMENTS</div>
@@ -153,7 +153,7 @@ input:focus,textarea:focus,select:focus{border-color:#bd91b4;box-shadow:0 0 0 3p
 <script>
 (function(){
 const $=id=>document.getElementById(id);
-let csrf="",members=[],profiles={};
+let csrf="",members=[],profiles={},editingAnnouncementId=null;
 function say(message){$("status").textContent=message;}
 async function api(url,options){
   options=options||{};options.credentials="same-origin";
@@ -267,9 +267,13 @@ async function loadAnnouncements(){
    const subtitle=document.createElement("span");subtitle.className="announcement-subtitle";subtitle.textContent=item.subtitle||"";
    const body=document.createElement("div");body.className="announcement-ansi-preview";appendAnsiPreview(body,item.body||"");
    const meta=document.createElement("div");meta.className="small";const date=new Date(item.created_at);meta.textContent=Number.isNaN(date.getTime())?"":date.toLocaleString();
-   const remove=document.createElement("button");remove.type="button";remove.className="danger";remove.textContent="Delete";remove.style.marginTop="9px";
-   remove.addEventListener("click",async()=>{if(!confirm("Delete this announcement from the website?"))return;try{await api("/api/admin/announcements/"+item.id,{method:"DELETE"});await loadAnnouncements();$("announcement-status").textContent="Announcement deleted.";}catch(error){$("announcement-status").textContent=error.message;}});
-   if(subtitle.textContent)card.append(title,subtitle,body,meta,remove);else card.append(title,body,meta,remove);root.appendChild(card);
+   const actions=document.createElement("div");actions.className="actions";actions.style.marginTop="9px";
+   const edit=document.createElement("button");edit.type="button";edit.className="secondary";edit.textContent="Edit";
+   edit.addEventListener("click",()=>beginAnnouncementEdit(item));
+   const remove=document.createElement("button");remove.type="button";remove.className="danger";remove.textContent="Delete";
+   remove.addEventListener("click",async()=>{if(!confirm("Delete this announcement from the website?"))return;try{await api("/api/admin/announcements/"+item.id,{method:"DELETE"});if(String(editingAnnouncementId)===String(item.id))resetAnnouncementEditor();await loadAnnouncements();$("announcement-status").textContent="Announcement deleted.";}catch(error){$("announcement-status").textContent=error.message;}});
+   actions.append(edit,remove);
+   if(subtitle.textContent)card.append(title,subtitle,body,meta,actions);else card.append(title,body,meta,actions);root.appendChild(card);
   });
  }catch(error){root.textContent=error.message;}
 }
@@ -379,10 +383,27 @@ $("preview-announcement").addEventListener("click",()=>{
  preview.append(heading,document.createElement("hr"),body);
  preview.classList.remove("hidden");
 });
+function resetAnnouncementEditor(){
+ editingAnnouncementId=null;$("announcement-form").reset();updateAnnouncementCount();
+ $("announcement-submit").textContent="Publish announcement";$("cancel-announcement-edit").classList.add("hidden");
+}
+function beginAnnouncementEdit(item){
+ editingAnnouncementId=item.id;$("announcement-title").value=item.title||"";
+ $("announcement-subtitle").value=item.subtitle||"";$("announcement-body").value=item.body||"";
+ updateAnnouncementCount();$("announcement-submit").textContent="Save changes";
+ $("cancel-announcement-edit").classList.remove("hidden");$("announcement-status").textContent="Editing announcement #"+item.id+". Make your changes and save.";
+ $("announcement-form").scrollIntoView({behavior:"smooth",block:"center"});
+}
+$("cancel-announcement-edit").addEventListener("click",()=>{resetAnnouncementEditor();$("announcement-status").textContent="Edit cancelled.";});
 $("announcement-form").addEventListener("submit",async event=>{
  event.preventDefault();const title=$("announcement-title").value.trim(),subtitle=$("announcement-subtitle").value.trim(),body=$("announcement-body").value.trim();
- try{await api("/api/admin/announcements",{method:"POST",body:JSON.stringify({title,subtitle,body})});$("announcement-form").reset();$("announcement-status").textContent="Published! It will appear on the homepage shortly.";await loadAnnouncements();}
- catch(error){$("announcement-status").textContent=error.message;}
+ const editing=editingAnnouncementId!==null;
+ const url=editing?"/api/admin/announcements/"+editingAnnouncementId:"/api/admin/announcements";
+ try{
+  await api(url,{method:editing?"PUT":"POST",body:JSON.stringify({title,subtitle,body})});
+  resetAnnouncementEditor();$("announcement-status").textContent=editing?"Announcement updated successfully.":"Published! It will appear on the homepage shortly.";
+  await loadAnnouncements();
+ }catch(error){$("announcement-status").textContent=error.message;}
 });
 $("member-search").addEventListener("input",renderMembers);
 $("member-select").addEventListener("change",loadSelected);
@@ -783,6 +804,42 @@ def register_admin_routes(app):
                 "id": cursor.lastrowid, "title": title, "subtitle": subtitle,
                 "body": body, "created_at": created_at
             }})
+        finally:
+            connection.close()
+
+    @blueprint.put("/api/admin/announcements/<int:announcement_id>")
+    def update_announcement(announcement_id):
+        denied = require_admin()
+        if denied:
+            return denied
+        denied = require_csrf()
+        if denied:
+            return denied
+        payload = request.get_json(silent=True) or {}
+        title, subtitle, body = payload.get("title", ""), payload.get("subtitle", ""), payload.get("body", "")
+        if not isinstance(title, str) or not isinstance(subtitle, str) or not isinstance(body, str):
+            return jsonify({"error": "Enter a valid title and message."}), 400
+        title, subtitle, body = title.strip(), subtitle.strip(), body.strip()
+        if len(subtitle) > 80:
+            return jsonify({"error": "Second title must be 80 characters or fewer."}), 400
+        if not title or len(title) > 100:
+            return jsonify({"error": "Title must be between 1 and 100 characters."}), 400
+        if not body or len(body) > 10000:
+            return jsonify({"error": "Message must be between 1 and 10000 characters."}), 400
+        connection = database()
+        try:
+            cursor = connection.execute(
+                "UPDATE announcements SET title = ?, subtitle = ?, body = ? WHERE id = ?",
+                (title, subtitle, body, announcement_id),
+            )
+            if cursor.rowcount == 0:
+                return jsonify({"error": "Announcement not found."}), 404
+            connection.commit()
+            row = connection.execute(
+                "SELECT id, title, subtitle, body, created_at FROM announcements WHERE id = ?",
+                (announcement_id,),
+            ).fetchone()
+            return jsonify({"ok": True, "announcement": dict(row)})
         finally:
             connection.close()
 
