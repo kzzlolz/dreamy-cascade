@@ -32,6 +32,7 @@ load_dotenv(BASE_DIR / ".env", override=True)
 TOKEN = os.getenv("DISCORD_TOKEN")
 GUILD_ID = os.getenv("GUILD_ID")
 LEADERBOARD_BRIDGE_TOKEN = os.getenv("LEADERBOARD_BRIDGE_TOKEN", "")
+ANNOUNCEMENT_BRIDGE_TOKEN = os.getenv("ANNOUNCEMENT_BRIDGE_TOKEN", "")
 
 STARTED_AT = time.monotonic()
 
@@ -430,6 +431,99 @@ def leaderboard_api():
             print(f"Could not persist leaderboard snapshot: {error}")
 
     return jsonify({"ok": True, "category": category, "entries_received": len(clean_entries)})
+
+
+@app.route("/api/bridge/announcements", methods=["POST"])
+def bridge_announcement():
+    """Publish a website announcement submitted by an authorized companion bot."""
+    if not ANNOUNCEMENT_BRIDGE_TOKEN:
+        return jsonify({"error": "Announcement bridge is not configured."}), 503
+
+    supplied_token = request.headers.get("Authorization", "")
+    expected_token = "Bearer " + ANNOUNCEMENT_BRIDGE_TOKEN
+    if not secrets.compare_digest(supplied_token, expected_token):
+        return jsonify({"error": "Unauthorized."}), 401
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Expected a JSON object."}), 400
+
+    announcement_type = payload.get("type", "announcement")
+    if announcement_type not in ("announcement", "update"):
+        return jsonify({"error": "Type must be 'announcement' or 'update'."}), 400
+
+    title = payload.get("title", "")
+    body = payload.get("body", "")
+    subtitle = payload.get("subtitle", "")
+    if not all(isinstance(value, str) for value in (title, body, subtitle)):
+        return jsonify({"error": "Title, subtitle, and body must be text."}), 400
+
+    title = title.strip()
+    body = body.strip()
+    subtitle = subtitle.strip()
+    if not title or len(title) > 100:
+        return jsonify({"error": "Title must be between 1 and 100 characters."}), 400
+    if not body or len(body) > 2000:
+        return jsonify({"error": "Message must be between 1 and 2000 characters."}), 400
+    if len(subtitle) > 55:
+        return jsonify({"error": "Subtitle must be 55 characters or fewer."}), 400
+
+    database_path = os.environ.get("PROFILE_DB_PATH") or str(
+        BASE_DIR / "dreamy-cascade-profiles.sqlite3"
+    )
+    created_at = datetime.now(timezone.utc).isoformat()
+    # Keep the optional subtitle exactly as supplied; the type is metadata, not display text.
+    display_subtitle = subtitle
+
+    try:
+        import sqlite3
+        os.makedirs(os.path.dirname(database_path) or ".", exist_ok=True)
+        with sqlite3.connect(database_path, timeout=15) as connection:
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS announcements (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    subtitle TEXT NOT NULL DEFAULT '',
+                    body TEXT NOT NULL,
+                    created_by TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )"""
+            )
+            columns = {
+                row[1] for row in connection.execute(
+                    "PRAGMA table_info(announcements)"
+                ).fetchall()
+            }
+            if "subtitle" not in columns:
+                connection.execute(
+                    "ALTER TABLE announcements ADD COLUMN subtitle TEXT NOT NULL DEFAULT ''"
+                )
+            cursor = connection.execute(
+                "INSERT INTO announcements (title, subtitle, body, created_by, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (title, display_subtitle, body, "Miyu", created_at),
+            )
+            connection.execute(
+                "DELETE FROM announcements WHERE id NOT IN "
+                "(SELECT id FROM announcements ORDER BY id DESC LIMIT 100)"
+            )
+            connection.commit()
+
+        return jsonify({
+            "ok": True,
+            "published": True,
+            "announcement": {
+                "id": cursor.lastrowid,
+                "type": announcement_type,
+                "title": title,
+                "subtitle": display_subtitle,
+                "body": body,
+                "created_at": created_at,
+            },
+        }), 201
+    except Exception as error:
+        print(f"Could not publish companion announcement: {error}")
+        return jsonify({"error": "The announcement could not be saved."}), 500
 
 
 @app.route("/api/guild-data")
